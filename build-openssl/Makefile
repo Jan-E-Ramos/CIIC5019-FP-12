@@ -126,6 +126,30 @@ test_prep\all: cmake_check_build_system
 	$(MAKE) $(MAKESILENT) -f CMakeFiles\Makefile2 /nologo -$(MAKEFLAGS) test_prep\all
 .PHONY : test_prep\all
 
+Source\FP_Benchmark.obj: Source\FP_Benchmark.cpp.obj
+.PHONY : Source\FP_Benchmark.obj
+
+# target to build an object file
+Source\FP_Benchmark.cpp.obj:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\FP_PasswordHashBenchmark.dir\build.make /nologo -$(MAKEFLAGS) CMakeFiles\FP_PasswordHashBenchmark.dir\Source\FP_Benchmark.cpp.obj
+.PHONY : Source\FP_Benchmark.cpp.obj
+
+Source\FP_Benchmark.i: Source\FP_Benchmark.cpp.i
+.PHONY : Source\FP_Benchmark.i
+
+# target to preprocess a source file
+Source\FP_Benchmark.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\FP_PasswordHashBenchmark.dir\build.make /nologo -$(MAKEFLAGS) CMakeFiles\FP_PasswordHashBenchmark.dir\Source\FP_Benchmark.cpp.i
+.PHONY : Source\FP_Benchmark.cpp.i
+
+Source\FP_Benchmark.s: Source\FP_Benchmark.cpp.s
+.PHONY : Source\FP_Benchmark.s
+
+# target to generate assembly for a file
+Source\FP_Benchmark.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles\FP_PasswordHashBenchmark.dir\build.make /nologo -$(MAKEFLAGS) CMakeFiles\FP_PasswordHashBenchmark.dir\Source\FP_Benchmark.cpp.s
+.PHONY : Source\FP_Benchmark.cpp.s
+
 Source\FP_CUDA.obj: Source\FP_CUDA.cu.obj
 .PHONY : Source\FP_CUDA.obj
 
@@ -327,6 +351,9 @@ help:
 	@echo ... edit_cache
 	@echo ... rebuild_cache
 	@echo ... FP_PasswordHashBenchmark
+	@echo ... Source/FP_Benchmark.obj
+	@echo ... Source/FP_Benchmark.i
+	@echo ... Source/FP_Benchmark.s
 	@echo ... Source/FP_CUDA.obj
 	@echo ... Source/FP_CUDA.i
 	@echo ... Source/FP_CUDA.s

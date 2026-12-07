@@ -30,6 +30,7 @@ add_executable(
     Source/FP_Sequential.cpp
     Source/FP_OpenMP.cpp
     Source/FP_Verification.cpp
+    Source/FP_Benchmark.cpp
 )
 
 target_include_directories(FP_PasswordHashBenchmark

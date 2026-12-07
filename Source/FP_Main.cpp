@@ -2,226 +2,326 @@
 #include <iostream>
 #include <iomanip>
 #include <vector>
-#include <exception>
+#include <string>
+#include <stdexcept>
 
 #include "FP_Candidates.hpp"
 #include "FP_Sequential.hpp"
 #include "FP_OpenMP.hpp"
 #include "FP_CUDA.hpp"
 #include "FP_Verification.hpp"
+#include "FP_Benchmark.hpp"
 
 int main()
 {
-    std::cout << "========================================\n";
-    std::cout << " FP Password Hash Benchmark\n";
-    std::cout << " Sequential vs OpenMP vs CUDA\n";
-    std::cout << "========================================\n\n";
-
-    std::cout << std::fixed << std::setprecision(3);
-
-    // ----------------------------------------
-    // 1. Generate candidates
-    // ----------------------------------------
-
-    constexpr std::size_t candidateCount = 10000;
-
-    const auto candidates =
-        FP::FP_GenerateCandidates(
-            candidateCount,
-            16,
-            12345
-        );
-
-    std::cout << "Generated candidates: "
-              << candidates.size() << "\n";
-
-    std::cout << "Candidate length: 16 characters\n\n";
-
-    // ----------------------------------------
-    // 2. Sequential SHA-256 reference
-    // ----------------------------------------
-
-    std::cout << "========================================\n";
-    std::cout << " SEQUENTIAL SHA-256\n";
-    std::cout << "========================================\n";
-
-    const auto sequential =
-        FP::FP_RunSequentialSHA256(candidates);
-
-    const double sequentialThroughput =
-        sequential.elapsedMilliseconds > 0.0
-        ? candidateCount /
-          (sequential.elapsedMilliseconds / 1000.0)
-        : 0.0;
-
-    std::cout << "Runtime: "
-              << sequential.elapsedMilliseconds
-              << " ms\n";
-
-    std::cout << "Throughput: "
-              << sequentialThroughput
-              << " candidates/second\n\n";
-
-    // ----------------------------------------
-    // 3. OpenMP SHA-256
-    // ----------------------------------------
-
-    std::cout << "========================================\n";
-    std::cout << " OPENMP SHA-256\n";
-    std::cout << "========================================\n";
-
-    const std::vector<int> threadConfigurations =
-        { 1, 2, 4, 8, 16 };
-
-    for (int threads : threadConfigurations)
-    {
-        const auto parallel =
-            FP::FP_RunOpenMPSHA256(
-                candidates,
-                threads
-            );
-
-        const auto verification =
-            FP::FP_CompareResults(
-                sequential.outputs,
-                parallel.outputs
-            );
-
-        const double speedup =
-            parallel.elapsedMilliseconds > 0.0
-            ? sequential.elapsedMilliseconds /
-              parallel.elapsedMilliseconds
-            : 0.0;
-
-        const double throughput =
-            parallel.elapsedMilliseconds > 0.0
-            ? candidateCount /
-              (parallel.elapsedMilliseconds / 1000.0)
-            : 0.0;
-
-        std::cout << "\nThreads: "
-                  << threads << "\n";
-
-        std::cout << "Runtime: "
-                  << parallel.elapsedMilliseconds
-                  << " ms\n";
-
-        std::cout << "Throughput: "
-                  << throughput
-                  << " candidates/second\n";
-
-        std::cout << "Speedup: "
-                  << speedup << "x\n";
-
-        std::cout << "Matching hashes: "
-                  << verification.matching
-                  << "/" << verification.total << "\n";
-
-        std::cout << "Correctness: "
-                  << (verification.passed
-                      ? "PASSED" : "FAILED")
-                  << "\n";
-
-        if (!verification.passed)
-        {
-            std::cerr << "OpenMP SHA-256 verification failed!\n";
-            return 1;
-        }
-    }
-
-    // ----------------------------------------
-    // 4. CUDA SHA-256
-    // ----------------------------------------
-
-    std::cout << "\n========================================\n";
-    std::cout << " CUDA SHA-256\n";
-    std::cout << "========================================\n";
-
     try
     {
-        constexpr int blockSize = 256;
+        std::cout << std::fixed << std::setprecision(3);
 
-        const auto cudaResult =
-            FP::FP_RunCUDASHA256(
-                candidates,
-                blockSize
-            );
+        std::cout
+            << "========================================\n"
+            << " FP Password Hash Benchmark\n"
+            << " Experimental Benchmark System\n"
+            << "========================================\n\n";
 
-        const auto verification =
-            FP::FP_CompareResults(
-                sequential.outputs,
-                cudaResult.outputs
-            );
+        constexpr std::size_t candidateLength = 16;
+        constexpr int repetitions = 7;
 
-        const double endToEndSpeedup =
-            cudaResult.totalMilliseconds > 0.0
-            ? sequential.elapsedMilliseconds /
-              cudaResult.totalMilliseconds
-            : 0.0;
-
-        const double kernelSpeedup =
-            cudaResult.kernelMilliseconds > 0.0
-            ? sequential.elapsedMilliseconds /
-              cudaResult.kernelMilliseconds
-            : 0.0;
-
-        const double throughput =
-            cudaResult.totalMilliseconds > 0.0
-            ? candidateCount /
-              (cudaResult.totalMilliseconds / 1000.0)
-            : 0.0;
-
-        std::cout << "Block size: "
-                  << blockSize << "\n";
-
-        std::cout << "Kernel runtime: "
-                  << cudaResult.kernelMilliseconds
-                  << " ms\n";
-
-        std::cout << "Total GPU runtime: "
-                  << cudaResult.totalMilliseconds
-                  << " ms\n";
-
-        std::cout << "Throughput: "
-                  << throughput
-                  << " candidates/second\n";
-
-        std::cout << "End-to-end speedup: "
-                  << endToEndSpeedup << "x\n";
-
-        std::cout << "Kernel-only speedup indicator: "
-                  << kernelSpeedup << "x\n";
-
-        std::cout << "Matching hashes: "
-                  << verification.matching
-                  << "/" << verification.total << "\n";
-
-        std::cout << "Correctness: "
-                  << (verification.passed
-                      ? "PASSED" : "FAILED")
-                  << "\n";
-
-        if (!verification.passed)
+        const std::vector<std::size_t> problemSizes =
         {
-            std::cerr << "CUDA SHA-256 verification failed!\n";
-            return 1;
+            10000,
+            50000
+        };
+
+        const std::vector<int> threadConfigurations =
+        {
+            1, 2, 4, 8, 16
+        };
+
+        const std::vector<int> cudaBlockSizes =
+        {
+            128, 256, 512
+        };
+
+        const std::string csvPath =
+            "results/FP_results.csv";
+
+        FP::FP_InitializeBenchmarkCSV(csvPath);
+
+        // ========================================
+        // Process each candidate count
+        // ========================================
+
+        for (const std::size_t candidateCount : problemSizes)
+        {
+            std::cout
+                << "\n########################################\n"
+                << " CANDIDATE COUNT: "
+                << candidateCount
+                << "\n########################################\n";
+
+            const auto candidates =
+                FP::FP_GenerateCandidates(
+                    candidateCount,
+                    candidateLength,
+                    12345
+                );
+
+            // ====================================
+            // Sequential reference
+            // ====================================
+
+            std::cout
+                << "\n--- Sequential SHA-256 ---\n";
+
+            // Generate reference outputs.
+            const auto reference =
+                FP::FP_RunSequentialSHA256(candidates);
+
+            const auto sequential =
+                FP::FP_RunRepeatedBenchmark(
+                    [&]()
+                    {
+                        const auto result =
+                            FP::FP_RunSequentialSHA256(
+                                candidates
+                            );
+
+                        const auto check =
+                            FP::FP_CompareResults(
+                                reference.outputs,
+                                result.outputs
+                            );
+
+                        if (!check.passed)
+                        {
+                            throw std::runtime_error(
+                                "Sequential SHA-256 verification failed."
+                            );
+                        }
+
+                        return FP::FP_BenchmarkMeasurement
+                        {
+                            result.elapsedMilliseconds,
+                            0.0
+                        };
+                    },
+                    repetitions
+                );
+
+            const double sequentialSpeedup = 1.0;
+
+            const double sequentialThroughput =
+                candidateCount * 1000.0 /
+                sequential.medianMilliseconds;
+
+            std::cout
+                << "Median runtime: "
+                << sequential.medianMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Minimum runtime: "
+                << sequential.minimumMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Maximum runtime: "
+                << sequential.maximumMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Throughput: "
+                << sequentialThroughput
+                << " candidates/second\n";
+
+            FP::FP_AppendBenchmarkCSV(
+                csvPath,
+                "SHA-256",
+                "Sequential",
+                candidateCount,
+                candidateLength,
+                1,
+                0,
+                sequential,
+                sequentialSpeedup,
+                -1.0,
+                true
+            );
+
+            // ====================================
+            // OpenMP benchmark
+            // ====================================
+
+            std::cout
+                << "\n--- OpenMP SHA-256 ---\n";
+
+            for (const int threads : threadConfigurations)
+            {
+                const auto benchmark =
+                    FP::FP_RunRepeatedBenchmark(
+                        [&]()
+                        {
+                            const auto result =
+                                FP::FP_RunOpenMPSHA256(
+                                    candidates,
+                                    threads
+                                );
+
+                            const auto check =
+                                FP::FP_CompareResults(
+                                    reference.outputs,
+                                    result.outputs
+                                );
+
+                            if (!check.passed)
+                            {
+                                throw std::runtime_error(
+                                    "OpenMP SHA-256 verification failed."
+                                );
+                            }
+
+                            return FP::FP_BenchmarkMeasurement
+                            {
+                                result.elapsedMilliseconds,
+                                0.0
+                            };
+                        },
+                        repetitions
+                    );
+
+                const double speedup =
+                    sequential.medianMilliseconds /
+                    benchmark.medianMilliseconds;
+
+                const double efficiency =
+                    speedup / threads;
+
+                const double throughput =
+                    candidateCount * 1000.0 /
+                    benchmark.medianMilliseconds;
+
+                std::cout
+                    << "\nThreads: " << threads
+                    << "\nMedian runtime: "
+                    << benchmark.medianMilliseconds
+                    << " ms\nSpeedup: "
+                    << speedup
+                    << "x\nEfficiency: "
+                    << efficiency * 100.0
+                    << "%\nThroughput: "
+                    << throughput
+                    << " candidates/second\nCorrectness: PASSED\n";
+
+                FP::FP_AppendBenchmarkCSV(
+                    csvPath,
+                    "SHA-256",
+                    "OpenMP",
+                    candidateCount,
+                    candidateLength,
+                    threads,
+                    0,
+                    benchmark,
+                    speedup,
+                    efficiency,
+                    true
+                );
+            }
+
+            // ====================================
+            // CUDA benchmark
+            // ====================================
+
+            std::cout
+                << "\n--- CUDA SHA-256 ---\n";
+
+            for (const int blockSize : cudaBlockSizes)
+            {
+                const auto benchmark =
+                    FP::FP_RunRepeatedBenchmark(
+                        [&]()
+                        {
+                            const auto result =
+                                FP::FP_RunCUDASHA256(
+                                    candidates,
+                                    blockSize
+                                );
+
+                            const auto check =
+                                FP::FP_CompareResults(
+                                    reference.outputs,
+                                    result.outputs
+                                );
+
+                            if (!check.passed)
+                            {
+                                throw std::runtime_error(
+                                    "CUDA SHA-256 verification failed."
+                                );
+                            }
+
+                            return FP::FP_BenchmarkMeasurement
+                            {
+                                result.totalMilliseconds,
+                                result.kernelMilliseconds
+                            };
+                        },
+                        repetitions
+                    );
+
+                const double speedup =
+                    sequential.medianMilliseconds /
+                    benchmark.medianMilliseconds;
+
+                const double throughput =
+                    candidateCount * 1000.0 /
+                    benchmark.medianMilliseconds;
+
+                std::cout
+                    << "\nBlock size: " << blockSize
+                    << "\nMedian total runtime: "
+                    << benchmark.medianMilliseconds
+                    << " ms\nMedian kernel runtime: "
+                    << benchmark.medianKernelMilliseconds
+                    << " ms\nEnd-to-end speedup: "
+                    << speedup
+                    << "x\nThroughput: "
+                    << throughput
+                    << " candidates/second\nCorrectness: PASSED\n";
+
+                FP::FP_AppendBenchmarkCSV(
+                    csvPath,
+                    "SHA-256",
+                    "CUDA",
+                    candidateCount,
+                    candidateLength,
+                    1,
+                    blockSize,
+                    benchmark,
+                    speedup,
+                    -1.0,
+                    true
+                );
+            }
         }
+
+        std::cout
+            << "\n========================================\n"
+            << " BENCHMARKING COMPLETED\n"
+            << "========================================\n";
+
+        std::cout
+            << "Results saved to: "
+            << csvPath << "\n";
     }
     catch (const std::exception& error)
     {
-        std::cerr << "CUDA error: "
-                  << error.what() << "\n";
+        std::cerr
+            << "\nBENCHMARK ERROR: "
+            << error.what() << "\n";
 
         return 1;
     }
-
-    // ----------------------------------------
-    // 5. Final result
-    // ----------------------------------------
-
-    std::cout << "\n========================================\n";
-    std::cout << " ALL SHA-256 IMPLEMENTATIONS PASSED\n";
-    std::cout << "========================================\n";
 
     return 0;
 }
