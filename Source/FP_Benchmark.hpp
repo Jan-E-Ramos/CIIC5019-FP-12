@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -45,6 +46,10 @@ namespace FP
         const FP_BenchmarkSummary& summary,
         double speedup,
         double efficiency,
-        bool correct
+        bool correct,
+        std::uint64_t kdfN = 0,
+        std::uint64_t kdfR = 0,
+        std::uint64_t kdfP = 0,
+        std::uint64_t maxMemoryBytes = 0
     );
 }

@@ -10,16 +10,23 @@
 
 namespace FP
 {
+    // ========================================
+    // Calculate median
+    // ========================================
+
     static double FP_CalculateMedian(
         std::vector<double> values
     )
     {
         if (values.empty())
+        {
             return 0.0;
+        }
 
         std::sort(values.begin(), values.end());
 
-        const std::size_t middle = values.size() / 2;
+        const std::size_t middle =
+            values.size() / 2;
 
         if (values.size() % 2 == 0)
         {
@@ -32,6 +39,10 @@ namespace FP
         return values[middle];
     }
 
+
+    // ========================================
+    // Repeated benchmark execution
+    // ========================================
 
     FP_BenchmarkSummary FP_RunRepeatedBenchmark(
         const std::function<FP_BenchmarkMeasurement()>& operation,
@@ -53,7 +64,7 @@ namespace FP
         }
 
         // One warm-up execution.
-        // Its measurement is intentionally discarded.
+        // Its result is intentionally discarded.
         operation();
 
         FP_BenchmarkSummary summary;
@@ -61,7 +72,7 @@ namespace FP
         std::vector<double> runtimes;
         std::vector<double> kernelRuntimes;
 
-        // Perform the measured executions.
+        // Perform measured executions.
         for (int i = 0; i < repetitions; i++)
         {
             const auto measurement = operation();
@@ -77,30 +88,33 @@ namespace FP
             );
         }
 
+        // Calculate median measurements.
         summary.medianMilliseconds =
             FP_CalculateMedian(runtimes);
 
         summary.medianKernelMilliseconds =
             FP_CalculateMedian(kernelRuntimes);
 
-        const auto minimum =
-            std::min_element(
+        // Calculate minimum and maximum.
+        summary.minimumMilliseconds =
+            *std::min_element(
                 runtimes.begin(),
                 runtimes.end()
             );
 
-        const auto maximum =
-            std::max_element(
+        summary.maximumMilliseconds =
+            *std::max_element(
                 runtimes.begin(),
                 runtimes.end()
             );
-
-        summary.minimumMilliseconds = *minimum;
-        summary.maximumMilliseconds = *maximum;
 
         return summary;
     }
 
+
+    // ========================================
+    // Initialize CSV
+    // ========================================
 
     void FP_InitializeBenchmarkCSV(
         const std::string& filePath
@@ -108,6 +122,7 @@ namespace FP
     {
         const std::filesystem::path path(filePath);
 
+        // Create results directory if necessary.
         if (!path.parent_path().empty())
         {
             std::filesystem::create_directories(
@@ -115,7 +130,7 @@ namespace FP
             );
         }
 
-        // Start a fresh experiment file.
+        // Start a fresh CSV file.
         std::ofstream output(
             filePath,
             std::ios::out | std::ios::trunc
@@ -133,6 +148,10 @@ namespace FP
             << "implementation,"
             << "candidate_count,"
             << "candidate_length,"
+            << "kdf_N,"
+            << "kdf_r,"
+            << "kdf_p,"
+            << "kdf_max_memory_bytes,"
             << "cpu_threads,"
             << "cuda_block_size,"
             << "repetition,"
@@ -142,8 +161,19 @@ namespace FP
             << "speedup,"
             << "efficiency,"
             << "correct\n";
+
+        if (!output)
+        {
+            throw std::runtime_error(
+                "Error writing CSV header."
+            );
+        }
     }
 
+
+    // ========================================
+    // Append benchmark results to CSV
+    // ========================================
 
     void FP_AppendBenchmarkCSV(
         const std::string& filePath,
@@ -156,9 +186,14 @@ namespace FP
         const FP_BenchmarkSummary& summary,
         double speedup,
         double efficiency,
-        bool correct
+        bool correct,
+        std::uint64_t kdfN,
+        std::uint64_t kdfR,
+        std::uint64_t kdfP,
+        std::uint64_t maxMemoryBytes
     )
     {
+        // Create the CSV if it doesn't exist.
         if (!std::filesystem::exists(filePath))
         {
             FP_InitializeBenchmarkCSV(filePath);
@@ -172,12 +207,13 @@ namespace FP
         if (!output)
         {
             throw std::runtime_error(
-                "Could not append benchmark CSV."
+                "Could not append to benchmark CSV."
             );
         }
 
         output << std::fixed << std::setprecision(9);
 
+        // Write one row for each measured repetition.
         for (std::size_t i = 0;
              i < summary.samples.size();
              i++)
@@ -195,6 +231,10 @@ namespace FP
                 << implementation << ","
                 << candidateCount << ","
                 << candidateLength << ","
+                << kdfN << ","
+                << kdfR << ","
+                << kdfP << ","
+                << maxMemoryBytes << ","
                 << cpuThreads << ","
                 << blockSize << ","
                 << (i + 1) << ","
@@ -202,23 +242,29 @@ namespace FP
                 << sample.kernelMilliseconds << ","
                 << throughput << ",";
 
+            // Empty fields represent unavailable metrics.
             if (speedup >= 0.0)
+            {
                 output << speedup;
+            }
 
             output << ",";
 
             if (efficiency >= 0.0)
+            {
                 output << efficiency;
+            }
 
-            output << ","
-                   << (correct ? "true" : "false")
-                   << "\n";
+            output
+                << ","
+                << (correct ? "true" : "false")
+                << "\n";
         }
 
         if (!output)
         {
             throw std::runtime_error(
-                "Error writing benchmark CSV."
+                "Error writing benchmark results."
             );
         }
     }
