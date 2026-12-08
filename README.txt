@@ -1,0 +1,172 @@
+CIIC 5019 - PROJECT 12 PARALLEL PASSWORD-HASH BENCHMARKING
+===================================
+
+1. QUICK START
+
+This project benchmarks SHA-256 and scrypt using sequential CPU, OpenMP
+CPU, and CUDA implementations where supported.
+
+A. Install the required software
+
+Install the following before building:
+
+1.  Visual Studio 2026 Community (or a compatible Visual Studio version)
+    -   Include Desktop development with C++.
+    -   Include MSVC C++ build tools and a Windows SDK.
+    -   Include CMake and NMake build tools.
+2.  NVIDIA CUDA Toolkit
+    -   The project was developed and tested with CUDA Toolkit 13.4.
+    -   A compatible NVIDIA GPU and driver are required for CUDA
+        execution.
+3.  CMake
+4.  Git
+5.  Python 3
+6.  vcpkg
+7.  Nsight Compute (only needed to reproduce GPU profiling)
+
+B. Install OpenSSL through vcpkg
+
+Open a terminal and run:
+
+    cd C:\
+
+    git clone https://github.com/microsoft/vcpkg
+
+    cd C:\vcpkg
+
+    bootstrap-vcpkg.bat
+
+    vcpkg install openssl:x64-windows
+
+If vcpkg is already installed, skip the clone and bootstrap steps. Make
+sure the vcpkg path in the CMake command below matches your
+installation.
+
+C. Open the correct build terminal
+
+Open the x64 Native Tools Command Prompt for Visual Studio.
+
+Alternatively, initialize the compiler environment with:
+
+    call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvarsall.bat" x64
+
+The path above is specific to the development machine. Change it if
+Visual Studio is installed in a different location.
+
+D. Configure and build
+
+From the project root directory, run:
+
+    cmake -S . -B build-openssl -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
+
+    cmake --build build-openssl
+
+The CUDA architecture value 86 targets NVIDIA Ampere-class GPUs such as
+the RTX 3050 Ti used during development. Change it if building for a
+different GPU architecture.
+
+E. Run the benchmark
+
+    .\build-openssl\FP_PasswordHashBenchmark.exe
+
+The benchmark runs the configured experiments and writes the raw results
+to:
+
+    results\FP_results.csv
+
+Running the benchmark again overwrites that CSV. Back up any results you
+want to preserve before starting another run.
+
+F. Generate graphs and summaries
+
+Install the Python plotting dependency:
+
+    python -m pip install matplotlib
+
+Then run:
+
+    python FP_PlotResults.py
+
+The generated summary and graphs are written under:
+
+    results\graphs\FP_Summary.csv
+    results\graphs\
+
+2. PROJECT OVERVIEW
+
+The project compares two cryptographic algorithms:
+
+SHA-256 A relatively fast cryptographic hash function. Implementations:
+Sequential CPU, OpenMP CPU, CUDA GPU.
+
+scrypt A computationally and memory-intensive password-based key
+derivation function (KDF). Implementations: Sequential CPU and OpenMP
+CPU.
+
+OpenSSL is used for the cryptographic operations: - <openssl/evp.h>
+provides the SHA-256 EVP interface. - EVP_PBE_scrypt() performs
+scrypt. - OpenSSL::Crypto is linked by CMake.
+
+The CUDA implementation accelerates SHA-256. scrypt is evaluated using
+the OpenSSL implementation on the CPU, with OpenMP parallelism across
+candidates.
+
+3. EXPERIMENT CONFIGURATION
+
+SHA-256: Candidate counts: 10,000; 50,000; 100,000; 250,000 Candidate
+length: 16 characters OpenMP thread counts: 1, 2, 4, 8, 16 CUDA block
+sizes: 128, 256, 512 CUDA implementations: Original and optimized
+
+scrypt: Candidate counts: 25 and 50 N values: 16,384 and 32,768 r: 8 p:
+1 Maximum memory setting: 64 MiB OpenMP thread counts: 1, 2, 4, 8
+
+Each configuration uses one warm-up run followed by seven measured
+repetitions. Candidate inputs and benchmark test data are synthetic and
+deterministic. The fixed salt is for benchmark repeatability only; this
+project is not a production password-storage system.
+
+4. OPTIONAL CUDA PROFILING
+
+Nsight Compute is only required if reproducing the GPU profiling
+analysis. Run the commands from the project root in a terminal with
+access to NVIDIA GPU performance counters (administrator privileges may
+be required).
+
+Original CUDA kernel example:
+
+    ncu --kernel-name-base function --kernel-name FP_SHA256Kernel --launch-count 1 --section LaunchStats --section Occupancy .\build-openssl\FP_PasswordHashBenchmark.exe --profile-cuda 250000 128
+
+Optimized CUDA kernel example:
+
+    ncu --kernel-name-base function --kernel-name FP_SHA256KernelOptimized --launch-count 1 --section LaunchStats --section Occupancy .\build-openssl\FP_PasswordHashBenchmark.exe --profile-cuda-optimized 250000 256
+
+Profiling adds significant overhead. Do not use profiler-instrumented
+runtimes as normal benchmark performance measurements.
+
+5. OUTPUTS
+
+results_results.csv Raw measurements from the benchmark.
+
+results_Summary.csv Aggregated measurements generated by the plotting
+script.
+
+results
+Generated runtime, speedup, efficiency, throughput, and CUDA comparison
+graphs.
+
+results
+Nsight Compute profiling output, when profiling has been performed.
+
+6. NOTES
+
+-   CUDA execution requires a supported NVIDIA GPU, driver, and CUDA
+    Toolkit.
+-   The CMake command above uses the x64-windows vcpkg triplet and
+    assumes vcpkg is installed at C:.
+-   The compiler initialization path is specific to the development
+    machine.
+-   The benchmark uses synthetic candidates and test data; do not use
+    real passwords or sensitive credentials.
+-   Build directories and generated profiler reports are not required to
+    reproduce the project if the source, dependencies, and instructions
+    are available.
