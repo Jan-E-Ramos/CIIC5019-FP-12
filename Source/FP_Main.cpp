@@ -35,8 +35,7 @@ int main()
 
         const std::vector<std::size_t> problemSizes =
         {
-            10000,
-            50000
+            10000, 50000, 100000, 250000
         };
 
         const std::vector<int> threadConfigurations =
