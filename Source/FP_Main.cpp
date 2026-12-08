@@ -4,6 +4,7 @@
 #include <vector>
 #include <string>
 #include <stdexcept>
+#include <cstdint>
 
 #include "FP_Candidates.hpp"
 #include "FP_Sequential.hpp"
@@ -28,7 +29,10 @@ int main()
         constexpr std::size_t candidateLength = 16;
         constexpr int repetitions = 7;
 
-        // SHA-256 configurations
+        // ========================================
+        // SHA-256 CONFIGURATIONS
+        // ========================================
+
         const std::vector<std::size_t> problemSizes =
         {
             10000,
@@ -45,7 +49,10 @@ int main()
             128, 256, 512
         };
 
-        // CSV output
+        // ========================================
+        // CSV OUTPUT
+        // ========================================
+
         const std::string csvPath =
             "results/FP_results.csv";
 
@@ -63,7 +70,6 @@ int main()
                 << candidateCount
                 << "\n########################################\n";
 
-            // Generate deterministic candidates
             const auto candidates =
                 FP::FP_GenerateCandidates(
                     candidateCount,
@@ -71,18 +77,16 @@ int main()
                     12345
                 );
 
-            // ====================================
+            // ------------------------------------
             // Sequential SHA-256
-            // ====================================
+            // ------------------------------------
 
             std::cout
                 << "\n--- Sequential SHA-256 ---\n";
 
-            // Generate reference outputs
             const auto reference =
                 FP::FP_RunSequentialSHA256(candidates);
 
-            // Perform warm-up and seven measured runs
             const auto sequential =
                 FP::FP_RunRepeatedBenchmark(
                     [&]()
@@ -113,8 +117,6 @@ int main()
                     },
                     repetitions
                 );
-
-            const double sequentialSpeedup = 1.0;
 
             const double sequentialThroughput =
                 candidateCount * 1000.0 /
@@ -149,14 +151,14 @@ int main()
                 1,
                 0,
                 sequential,
-                sequentialSpeedup,
+                1.0,
                 -1.0,
                 true
             );
 
-            // ====================================
+            // ------------------------------------
             // OpenMP SHA-256
-            // ====================================
+            // ------------------------------------
 
             std::cout
                 << "\n--- OpenMP SHA-256 ---\n";
@@ -199,7 +201,6 @@ int main()
                     sequential.medianMilliseconds /
                     benchmark.medianMilliseconds;
 
-                // Efficiency is not meaningful for one thread.
                 const double efficiency =
                     threads > 1
                     ? speedup / threads
@@ -258,9 +259,9 @@ int main()
                 );
             }
 
-            // ====================================
+            // ------------------------------------
             // CUDA SHA-256
-            // ====================================
+            // ------------------------------------
 
             std::cout
                 << "\n--- CUDA SHA-256 ---\n";
@@ -355,7 +356,7 @@ int main()
 
         std::cout
             << "\n\n########################################\n"
-            << " SCRYPT EXPERIMENTS\n"
+            << " SCRYPT PARAMETER EXPERIMENTS\n"
             << "########################################\n";
 
         const std::vector<std::size_t> scryptProblemSizes =
@@ -369,34 +370,17 @@ int main()
             1, 2, 4, 8
         };
 
-        FP::FP_ScryptParameters scryptParameters;
+        // Compare two computational cost parameters.
+        const std::vector<std::uint64_t> scryptCosts =
+        {
+            16384,
+            32768
+        };
 
-        std::cout
-            << "scrypt N: "
-            << scryptParameters.costN << "\n";
-
-        std::cout
-            << "scrypt r: "
-            << scryptParameters.blockSizeR << "\n";
-
-        std::cout
-            << "scrypt p: "
-            << scryptParameters.parallelizationP << "\n";
-
-        std::cout
-            << "Maximum memory per operation: "
-            << scryptParameters.maxMemoryBytes
-            << " bytes\n";
-
+        // Generate the same candidates for both N values.
         for (const std::size_t candidateCount :
              scryptProblemSizes)
         {
-            std::cout
-                << "\n########################################\n"
-                << " SCRYPT CANDIDATES: "
-                << candidateCount
-                << "\n########################################\n";
-
             const auto candidates =
                 FP::FP_GenerateCandidates(
                     candidateCount,
@@ -404,113 +388,59 @@ int main()
                     54321
                 );
 
-            // ====================================
-            // Sequential scrypt
-            // ====================================
-
             std::cout
-                << "\n--- Sequential scrypt ---\n";
-
-            // Generate reference outputs
-            const auto reference =
-                FP::FP_RunSequentialScrypt(
-                    candidates,
-                    scryptParameters
-                );
-
-            const auto sequential =
-                FP::FP_RunRepeatedBenchmark(
-                    [&]()
-                    {
-                        const auto result =
-                            FP::FP_RunSequentialScrypt(
-                                candidates,
-                                scryptParameters
-                            );
-
-                        const auto check =
-                            FP::FP_CompareResults(
-                                reference.outputs,
-                                result.outputs
-                            );
-
-                        if (!check.passed)
-                        {
-                            throw std::runtime_error(
-                                "Sequential scrypt verification failed."
-                            );
-                        }
-
-                        return FP::FP_BenchmarkMeasurement
-                        {
-                            result.elapsedMilliseconds,
-                            0.0
-                        };
-                    },
-                    repetitions
-                );
-
-            std::cout
-                << "Median runtime: "
-                << sequential.medianMilliseconds
-                << " ms\n";
-
-            std::cout
-                << "Minimum runtime: "
-                << sequential.minimumMilliseconds
-                << " ms\n";
-
-            std::cout
-                << "Maximum runtime: "
-                << sequential.maximumMilliseconds
-                << " ms\n";
-
-            const double sequentialThroughput =
-                candidateCount * 1000.0 /
-                sequential.medianMilliseconds;
-
-            std::cout
-                << "Throughput: "
-                << sequentialThroughput
-                << " candidates/second\n";
-
-            FP::FP_AppendBenchmarkCSV(
-                csvPath,
-                "scrypt",
-                "Sequential",
-                candidateCount,
-                candidateLength,
-                1,
-                0,
-                sequential,
-                1.0,
-                -1.0,
-                true,
-                scryptParameters.costN,
-                scryptParameters.blockSizeR,
-                scryptParameters.parallelizationP,
-                scryptParameters.maxMemoryBytes
-            );
+                << "\n########################################\n"
+                << " SCRYPT CANDIDATES: "
+                << candidateCount
+                << "\n########################################\n";
 
             // ====================================
-            // OpenMP scrypt
+            // Test each scrypt cost parameter
             // ====================================
 
-            std::cout
-                << "\n--- OpenMP scrypt ---\n";
-
-            for (const int threads :
-                 scryptThreadConfigurations)
+            for (const std::uint64_t costN : scryptCosts)
             {
-                const auto benchmark =
+                FP::FP_ScryptParameters scryptParameters;
+
+                scryptParameters.costN = costN;
+                scryptParameters.blockSizeR = 8;
+                scryptParameters.parallelizationP = 1;
+                scryptParameters.maxMemoryBytes =
+                    64ULL * 1024 * 1024;
+                scryptParameters.outputLength = 32;
+
+                std::cout
+                    << "\n========================================\n"
+                    << " SCRYPT CONFIGURATION\n"
+                    << " N: " << scryptParameters.costN
+                    << "\n r: " << scryptParameters.blockSizeR
+                    << "\n p: " << scryptParameters.parallelizationP
+                    << "\n Maximum memory: "
+                    << scryptParameters.maxMemoryBytes
+                    << " bytes\n"
+                    << "========================================\n";
+
+                // --------------------------------
+                // Sequential scrypt
+                // --------------------------------
+
+                std::cout
+                    << "\n--- Sequential scrypt ---\n";
+
+                const auto reference =
+                    FP::FP_RunSequentialScrypt(
+                        candidates,
+                        scryptParameters
+                    );
+
+                const auto sequential =
                     FP::FP_RunRepeatedBenchmark(
                         [&]()
                         {
                             const auto result =
-                                FP::FP_RunOpenMPScrypt(
+                                FP::FP_RunSequentialScrypt(
                                     candidates,
-                                    scryptParameters,
-                                    threads
+                                    scryptParameters
                                 );
 
                             const auto check =
@@ -522,7 +452,7 @@ int main()
                             if (!check.passed)
                             {
                                 throw std::runtime_error(
-                                    "OpenMP scrypt verification failed."
+                                    "Sequential scrypt verification failed."
                                 );
                             }
 
@@ -535,70 +465,156 @@ int main()
                         repetitions
                     );
 
-                const double speedup =
-                    sequential.medianMilliseconds /
-                    benchmark.medianMilliseconds;
-
-                const double efficiency =
-                    threads > 1
-                    ? speedup / threads
-                    : -1.0;
-
-                const double throughput =
+                const double sequentialThroughput =
                     candidateCount * 1000.0 /
-                    benchmark.medianMilliseconds;
-
-                std::cout
-                    << "\nThreads: "
-                    << threads << "\n";
+                    sequential.medianMilliseconds;
 
                 std::cout
                     << "Median runtime: "
-                    << benchmark.medianMilliseconds
+                    << sequential.medianMilliseconds
                     << " ms\n";
 
                 std::cout
-                    << "Speedup: "
-                    << speedup << "x\n";
+                    << "Minimum runtime: "
+                    << sequential.minimumMilliseconds
+                    << " ms\n";
 
-                if (threads > 1)
-                {
-                    std::cout
-                        << "Efficiency: "
-                        << efficiency * 100.0
-                        << "%\n";
-                }
-                else
-                {
-                    std::cout
-                        << "Efficiency: N/A (one thread)\n";
-                }
+                std::cout
+                    << "Maximum runtime: "
+                    << sequential.maximumMilliseconds
+                    << " ms\n";
 
                 std::cout
                     << "Throughput: "
-                    << throughput
+                    << sequentialThroughput
                     << " candidates/second\n";
-
-                std::cout
-                    << "Correctness: PASSED\n";
 
                 FP::FP_AppendBenchmarkCSV(
                     csvPath,
                     "scrypt",
-                    "OpenMP",
+                    "Sequential",
                     candidateCount,
                     candidateLength,
-                    threads,
+                    1,
                     0,
-                    benchmark,
-                    speedup,
-                    efficiency,
+                    sequential,
+                    1.0,
+                    -1.0,
                     true,
                     scryptParameters.costN,
                     scryptParameters.blockSizeR,
                     scryptParameters.parallelizationP,
                     scryptParameters.maxMemoryBytes
                 );
+
+                // --------------------------------
+                // OpenMP scrypt
+                // --------------------------------
+
+                std::cout
+                    << "\n--- OpenMP scrypt ---\n";
+
+                for (const int threads :
+                     scryptThreadConfigurations)
+                {
+                    const auto benchmark =
+                        FP::FP_RunRepeatedBenchmark(
+                            [&]()
+                            {
+                                const auto result =
+                                    FP::FP_RunOpenMPScrypt(
+                                        candidates,
+                                        scryptParameters,
+                                        threads
+                                    );
+
+                                const auto check =
+                                    FP::FP_CompareResults(
+                                        reference.outputs,
+                                        result.outputs
+                                    );
+
+                                if (!check.passed)
+                                {
+                                    throw std::runtime_error(
+                                        "OpenMP scrypt verification failed."
+                                    );
+                                }
+
+                                return FP::FP_BenchmarkMeasurement
+                                {
+                                    result.elapsedMilliseconds,
+                                    0.0
+                                };
+                            },
+                            repetitions
+                        );
+
+                    const double speedup =
+                        sequential.medianMilliseconds /
+                        benchmark.medianMilliseconds;
+
+                    const double efficiency =
+                        threads > 1
+                        ? speedup / threads
+                        : -1.0;
+
+                    const double throughput =
+                        candidateCount * 1000.0 /
+                        benchmark.medianMilliseconds;
+
+                    std::cout
+                        << "\nThreads: "
+                        << threads << "\n";
+
+                    std::cout
+                        << "Median runtime: "
+                        << benchmark.medianMilliseconds
+                        << " ms\n";
+
+                    std::cout
+                        << "Speedup: "
+                        << speedup << "x\n";
+
+                    if (threads > 1)
+                    {
+                        std::cout
+                            << "Efficiency: "
+                            << efficiency * 100.0
+                            << "%\n";
+                    }
+                    else
+                    {
+                        std::cout
+                            << "Efficiency: N/A (one thread)\n";
+                    }
+
+                    std::cout
+                        << "Throughput: "
+                        << throughput
+                        << " candidates/second\n";
+
+                    std::cout
+                        << "Correctness: PASSED\n";
+
+                    FP::FP_AppendBenchmarkCSV(
+                        csvPath,
+                        "scrypt",
+                        "OpenMP",
+                        candidateCount,
+                        candidateLength,
+                        threads,
+                        0,
+                        benchmark,
+                        speedup,
+                        efficiency,
+                        true,
+                        scryptParameters.costN,
+                        scryptParameters.blockSizeR,
+                        scryptParameters.parallelizationP,
+                        scryptParameters.maxMemoryBytes
+                    );
+                }
             }
         }
 

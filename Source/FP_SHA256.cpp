@@ -63,17 +63,25 @@ namespace FP
             );
         }
 
-        std::ostringstream output;
+       static constexpr char hex[] =
+        "0123456789abcdef";
 
-        output << std::hex << std::setfill('0');
+            if (digestLength != 32)
+            {
+                throw std::runtime_error(
+                    "Unexpected SHA-256 digest length."
+                );
+            }
 
-        for (unsigned int i = 0; i < digestLength; i++)
-        {
-            output << std::setw(2)
-                   << static_cast<unsigned int>(digest[i]);
-        }
+            std::string output(64, '0');
 
-        return output.str();
+            for (unsigned int i = 0; i < digestLength; i++)
+            {
+                output[i * 2] = hex[digest[i] >> 4];
+                output[i * 2 + 1] = hex[digest[i] & 0x0f];
+            }
+
+            return output;
     }
 
     std::string FP_ComputeSHA256(
