@@ -5,6 +5,7 @@
 #include <string>
 #include <stdexcept>
 #include <cstdint>
+#include <limits>
 
 #include "FP_Candidates.hpp"
 #include "FP_Sequential.hpp"
@@ -14,7 +15,7 @@
 #include "FP_Benchmark.hpp"
 #include "FP_Scrypt.hpp"
 
-int main()
+int main(int argc, char* argv[])
 {
     try
     {
@@ -28,6 +29,238 @@ int main()
 
         constexpr std::size_t candidateLength = 16;
         constexpr int repetitions = 7;
+
+        // ========================================
+        // ISOLATED CUDA PROFILING MODE
+        //
+        // Launches exactly one CUDA SHA-256 kernel.
+        // Does not initialize or overwrite the CSV.
+        //
+        // Usage:
+        // executable --profile-cuda [candidate-count] [block-size]
+        //
+        // Defaults:
+        // 250000 candidates, 256 threads per block.
+        // ========================================
+
+        if (argc > 1 && std::string(argv[1]) == "--profile-cuda")
+        {
+            if (argc > 4)
+            {
+                throw std::invalid_argument(
+                    "Usage: FP_PasswordHashBenchmark.exe "
+                    "--profile-cuda [candidate-count] [block-size]"
+                );
+            }
+
+            auto parsePositiveInteger =
+                [](const char* value, const char* label)
+                -> unsigned long long
+            {
+                if (value == nullptr ||
+                    value[0] == '-' ||
+                    value[0] == '\0')
+                {
+                    throw std::invalid_argument(
+                        std::string(label) +
+                        " must be a positive integer."
+                    );
+                }
+
+                std::string text(value);
+                std::size_t parsedCharacters = 0;
+
+                const unsigned long long parsed =
+                    std::stoull(text, &parsedCharacters);
+
+                if (parsedCharacters != text.size() || parsed == 0)
+                {
+                    throw std::invalid_argument(
+                        std::string(label) +
+                        " must be a positive integer."
+                    );
+                }
+
+                return parsed;
+            };
+
+            const unsigned long long requestedCandidateCount =
+                argc >= 3
+                ? parsePositiveInteger(
+                    argv[2],
+                    "Candidate count"
+                )
+                : 250000;
+
+            if (requestedCandidateCount >
+                static_cast<unsigned long long>(
+                    std::numeric_limits<std::size_t>::max()
+                ))
+            {
+                throw std::invalid_argument(
+                    "Candidate count exceeds the supported size."
+                );
+            }
+
+            const std::size_t profileCandidateCount =
+                static_cast<std::size_t>(
+                    requestedCandidateCount
+                );
+
+            const unsigned long long requestedBlockSize =
+                argc >= 4
+                ? parsePositiveInteger(
+                    argv[3],
+                    "CUDA block size"
+                )
+                : 256;
+
+            if (requestedBlockSize != 128 &&
+                requestedBlockSize != 256 &&
+                requestedBlockSize != 512)
+            {
+                throw std::invalid_argument(
+                    "For this experiment, CUDA block size "
+                    "must be 128, 256, or 512."
+                );
+            }
+
+            const int profileBlockSize =
+                static_cast<int>(requestedBlockSize);
+
+            std::cout
+                << "\n========================================\n"
+                << " ISOLATED CUDA SHA-256 PROFILE\n"
+                << "========================================\n"
+                << "Candidates: "
+                << profileCandidateCount << "\n"
+                << "Candidate length: "
+                << candidateLength << "\n"
+                << "Threads per block: "
+                << profileBlockSize << "\n"
+                << "========================================\n";
+
+            const auto profileCandidates =
+                FP::FP_GenerateCandidates(
+                    profileCandidateCount,
+                    candidateLength,
+                    12345
+                );
+
+            // Generate the sequential reference outside
+            // the CUDA timing window.
+            const auto profileReference =
+                FP::FP_RunSequentialSHA256(
+                    profileCandidates
+                );
+
+            // This call launches exactly one
+            // FP_SHA256Kernel invocation.
+            const auto profileResult =
+                FP::FP_RunCUDASHA256(
+                    profileCandidates,
+                    profileBlockSize
+                );
+
+            const auto profileCheck =
+                FP::FP_CompareResults(
+                    profileReference.outputs,
+                    profileResult.outputs
+                );
+
+            if (!profileCheck.passed)
+            {
+                throw std::runtime_error(
+                    "CUDA profile-mode verification failed."
+                );
+            }
+
+            const double accountedMilliseconds =
+                profileResult.hostPreparationMilliseconds +
+                profileResult.deviceSetupMilliseconds +
+                profileResult.deviceAllocationMilliseconds +
+                profileResult.hostToDeviceMilliseconds +
+                profileResult.kernelMilliseconds +
+                profileResult.deviceToHostMilliseconds +
+                profileResult.deviceCleanupMilliseconds +
+                profileResult.hostPostprocessingMilliseconds;
+
+            const double otherMilliseconds =
+                profileResult.totalMilliseconds >
+                accountedMilliseconds
+                ? profileResult.totalMilliseconds -
+                  accountedMilliseconds
+                : 0.0;
+
+            std::cout
+                << std::fixed << std::setprecision(4);
+
+            std::cout
+                << "Correctness: PASSED\n\n";
+
+            std::cout
+                << "CUDA execution time breakdown (milliseconds)\n";
+
+            std::cout
+                << "Host input preparation:  "
+                << profileResult.hostPreparationMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "CUDA device/event setup:  "
+                << profileResult.deviceSetupMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Device memory allocation: "
+                << profileResult.deviceAllocationMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Host-to-device transfer:  "
+                << profileResult.hostToDeviceMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Kernel execution:         "
+                << profileResult.kernelMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Device-to-host transfer:  "
+                << profileResult.deviceToHostMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Device cleanup:           "
+                << profileResult.deviceCleanupMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Host output conversion:   "
+                << profileResult.hostPostprocessingMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "Other/runtime overhead:   "
+                << otherMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "----------------------------------------\n";
+
+            std::cout
+                << "Total CUDA function time: "
+                << profileResult.totalMilliseconds
+                << " ms\n";
+
+            std::cout
+                << "\nNote: transfer, allocation, setup, and host-stage "
+                << "values are host wall-clock measurements. "
+                << "Kernel time is measured with CUDA events.\n";
+
+            return 0;
+        }
 
         // ========================================
         // SHA-256 CONFIGURATIONS

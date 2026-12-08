@@ -1,4 +1,3 @@
-
 #include "FP_CUDA.hpp"
 
 #include <cuda_runtime.h>
@@ -7,15 +6,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 // ============================================================
-// CUDA error handling
+// CUDA error handling and timing helpers
 // ============================================================
 
 static void FP_CheckCUDA(
@@ -30,6 +28,18 @@ static void FP_CheckCUDA(
             cudaGetErrorString(status)
         );
     }
+}
+
+using FP_Clock = std::chrono::steady_clock;
+
+static double FP_ElapsedMilliseconds(
+    FP_Clock::time_point start,
+    FP_Clock::time_point end
+)
+{
+    return std::chrono::duration<double, std::milli>(
+        end - start
+    ).count();
 }
 
 // ============================================================
@@ -68,6 +78,7 @@ uint32_t FP_RotateRight(uint32_t value, unsigned int bits)
 
 // ============================================================
 // SHA-256 implementation for one message block
+// Supports messages up to 55 bytes (one padded 64-byte block).
 // ============================================================
 
 __device__
@@ -79,19 +90,16 @@ void FP_SHA256OneBlock(
 {
     unsigned char block[64] = {};
 
-    // Copy candidate into the SHA-256 message block.
     for (unsigned int i = 0; i < inputLength; i++)
     {
         block[i] = input[i];
     }
 
-    // SHA-256 padding.
     block[inputLength] = 0x80;
 
     const uint64_t bitLength =
         static_cast<uint64_t>(inputLength) * 8;
 
-    // Append message length in big-endian format.
     for (int i = 0; i < 8; i++)
     {
         block[63 - i] =
@@ -100,7 +108,6 @@ void FP_SHA256OneBlock(
             );
     }
 
-    // Message schedule.
     uint32_t words[64];
 
     for (int i = 0; i < 16; i++)
@@ -129,7 +136,6 @@ void FP_SHA256OneBlock(
             words[i - 7] + s1;
     }
 
-    // Initial SHA-256 hash values.
     uint32_t a = 0x6a09e667;
     uint32_t b = 0xbb67ae85;
     uint32_t c = 0x3c6ef372;
@@ -139,7 +145,6 @@ void FP_SHA256OneBlock(
     uint32_t g = 0x1f83d9ab;
     uint32_t h = 0x5be0cd19;
 
-    // 64 compression rounds.
     for (int i = 0; i < 64; i++)
     {
         const uint32_t S1 =
@@ -175,7 +180,6 @@ void FP_SHA256OneBlock(
         a = temp1 + temp2;
     }
 
-    // Add the initial hash values.
     const uint32_t hash[8] =
     {
         0x6a09e667 + a,
@@ -188,7 +192,6 @@ void FP_SHA256OneBlock(
         0x5be0cd19 + h
     };
 
-    // Convert digest words into big-endian bytes.
     for (int i = 0; i < 8; i++)
     {
         for (int j = 0; j < 4; j++)
@@ -202,8 +205,7 @@ void FP_SHA256OneBlock(
 }
 
 // ============================================================
-// CUDA kernel
-// Each GPU thread hashes one candidate.
+// CUDA kernel: one GPU thread hashes one candidate.
 // ============================================================
 
 __global__
@@ -257,6 +259,14 @@ namespace FP
         if (candidates.empty())
             return result;
 
+        const auto totalStart = FP_Clock::now();
+
+        // ----------------------------------------------------
+        // 1. Host-side input preparation
+        // ----------------------------------------------------
+
+        const auto preparationStart = FP_Clock::now();
+
         std::size_t maximumLength = 0;
 
         for (const auto& candidate : candidates)
@@ -278,23 +288,23 @@ namespace FP
 
         const std::size_t count = candidates.size();
 
-        if (count >
-            std::numeric_limits<std::size_t>::max() / stride)
+        if (count > std::numeric_limits<std::size_t>::max() / stride)
         {
             throw std::length_error(
                 "CUDA input buffer is too large."
             );
         }
 
-        const auto totalStart =
-            std::chrono::steady_clock::now();
+        if (count > std::numeric_limits<std::size_t>::max() / 32)
+        {
+            throw std::length_error(
+                "CUDA output buffer is too large."
+            );
+        }
 
-        // Prepare contiguous candidate data.
-        std::vector<unsigned char> hostInputs(
-            count * stride, 0
-        );
-
+        std::vector<unsigned char> hostInputs(count * stride, 0);
         std::vector<unsigned int> hostLengths(count);
+        std::vector<unsigned char> hostOutputs(count * 32);
 
         for (std::size_t i = 0; i < count; i++)
         {
@@ -308,38 +318,15 @@ namespace FP
             );
         }
 
-        std::vector<unsigned char> hostOutputs(
-            count * 32
-        );
-
-        int deviceCount = 0;
-
-        FP_CheckCUDA(
-            cudaGetDeviceCount(&deviceCount),
-            "CUDA device detection"
-        );
-
-        if (deviceCount == 0)
-        {
-            throw std::runtime_error(
-                "No CUDA-compatible GPU was detected."
+        result.hostPreparationMilliseconds =
+            FP_ElapsedMilliseconds(
+                preparationStart,
+                FP_Clock::now()
             );
-        }
 
-        cudaDeviceProp properties{};
-
-        FP_CheckCUDA(
-            cudaGetDeviceProperties(&properties, 0),
-            "CUDA device properties"
-        );
-
-        if (threadsPerBlock > properties.maxThreadsPerBlock)
-        {
-            throw std::invalid_argument(
-                "Requested block size exceeds "
-                "the GPU's maximum."
-            );
-        }
+        // ----------------------------------------------------
+        // 2. CUDA device discovery and event setup
+        // ----------------------------------------------------
 
         unsigned char* deviceInputs = nullptr;
         unsigned int* deviceLengths = nullptr;
@@ -348,9 +335,61 @@ namespace FP
         cudaEvent_t startEvent = nullptr;
         cudaEvent_t stopEvent = nullptr;
 
+        const auto setupStart = FP_Clock::now();
+
         try
         {
-            // Allocate GPU memory.
+            int deviceCount = 0;
+
+            FP_CheckCUDA(
+                cudaGetDeviceCount(&deviceCount),
+                "CUDA device detection"
+            );
+
+            if (deviceCount == 0)
+            {
+                throw std::runtime_error(
+                    "No CUDA-compatible GPU was detected."
+                );
+            }
+
+            cudaDeviceProp properties{};
+
+            FP_CheckCUDA(
+                cudaGetDeviceProperties(&properties, 0),
+                "CUDA device properties"
+            );
+
+            if (threadsPerBlock > properties.maxThreadsPerBlock)
+            {
+                throw std::invalid_argument(
+                    "Requested block size exceeds "
+                    "the GPU's maximum."
+                );
+            }
+
+            FP_CheckCUDA(
+                cudaEventCreate(&startEvent),
+                "CUDA start event creation"
+            );
+
+            FP_CheckCUDA(
+                cudaEventCreate(&stopEvent),
+                "CUDA stop event creation"
+            );
+
+            result.deviceSetupMilliseconds =
+                FP_ElapsedMilliseconds(
+                    setupStart,
+                    FP_Clock::now()
+                );
+
+            // ------------------------------------------------
+            // 3. Device memory allocation
+            // ------------------------------------------------
+
+            const auto allocationStart = FP_Clock::now();
+
             FP_CheckCUDA(
                 cudaMalloc(
                     reinterpret_cast<void**>(&deviceInputs),
@@ -375,7 +414,20 @@ namespace FP
                 "CUDA output allocation"
             );
 
-            // Transfer input data.
+            result.deviceAllocationMilliseconds =
+                FP_ElapsedMilliseconds(
+                    allocationStart,
+                    FP_Clock::now()
+                );
+
+            // ------------------------------------------------
+            // 4. Host-to-device transfer
+            // Synchronous cudaMemcpy calls are timed with the
+            // host clock, so the result includes API/staging cost.
+            // ------------------------------------------------
+
+            const auto h2dStart = FP_Clock::now();
+
             FP_CheckCUDA(
                 cudaMemcpy(
                     deviceInputs,
@@ -396,24 +448,22 @@ namespace FP
                 "CUDA length transfer"
             );
 
-            // Create CUDA timing events.
-            FP_CheckCUDA(
-                cudaEventCreate(&startEvent),
-                "CUDA start event creation"
-            );
+            result.hostToDeviceMilliseconds =
+                FP_ElapsedMilliseconds(
+                    h2dStart,
+                    FP_Clock::now()
+                );
 
-            FP_CheckCUDA(
-                cudaEventCreate(&stopEvent),
-                "CUDA stop event creation"
-            );
+            // ------------------------------------------------
+            // 5. Kernel execution (CUDA event timing)
+            // ------------------------------------------------
 
             const unsigned int blocks =
                 static_cast<unsigned int>(
-                    (count + threadsPerBlock - 1) /
-                    threadsPerBlock
+                    (count + static_cast<std::size_t>(threadsPerBlock) - 1) /
+                    static_cast<std::size_t>(threadsPerBlock)
                 );
 
-            // Measure kernel execution.
             FP_CheckCUDA(
                 cudaEventRecord(startEvent),
                 "CUDA start event"
@@ -455,7 +505,12 @@ namespace FP
 
             result.kernelMilliseconds = kernelTime;
 
-            // Retrieve hashes from GPU.
+            // ------------------------------------------------
+            // 6. Device-to-host transfer
+            // ------------------------------------------------
+
+            const auto d2hStart = FP_Clock::now();
+
             FP_CheckCUDA(
                 cudaMemcpy(
                     hostOutputs.data(),
@@ -465,6 +520,54 @@ namespace FP
                 ),
                 "CUDA output transfer"
             );
+
+            result.deviceToHostMilliseconds =
+                FP_ElapsedMilliseconds(
+                    d2hStart,
+                    FP_Clock::now()
+                );
+
+            // ------------------------------------------------
+            // 7. Release CUDA resources
+            // ------------------------------------------------
+
+            const auto cleanupStart = FP_Clock::now();
+
+            FP_CheckCUDA(
+                cudaEventDestroy(startEvent),
+                "CUDA start event destruction"
+            );
+            startEvent = nullptr;
+
+            FP_CheckCUDA(
+                cudaEventDestroy(stopEvent),
+                "CUDA stop event destruction"
+            );
+            stopEvent = nullptr;
+
+            FP_CheckCUDA(
+                cudaFree(deviceInputs),
+                "CUDA input deallocation"
+            );
+            deviceInputs = nullptr;
+
+            FP_CheckCUDA(
+                cudaFree(deviceLengths),
+                "CUDA length deallocation"
+            );
+            deviceLengths = nullptr;
+
+            FP_CheckCUDA(
+                cudaFree(deviceOutputs),
+                "CUDA output deallocation"
+            );
+            deviceOutputs = nullptr;
+
+            result.deviceCleanupMilliseconds =
+                FP_ElapsedMilliseconds(
+                    cleanupStart,
+                    FP_Clock::now()
+                );
         }
         catch (...)
         {
@@ -486,15 +589,12 @@ namespace FP
             throw;
         }
 
-        // Release GPU resources.
-        cudaEventDestroy(startEvent);
-        cudaEventDestroy(stopEvent);
+        // ----------------------------------------------------
+        // 8. Convert raw digests to hexadecimal strings
+        // ----------------------------------------------------
 
-        cudaFree(deviceInputs);
-        cudaFree(deviceLengths);
-        cudaFree(deviceOutputs);
+        const auto postprocessingStart = FP_Clock::now();
 
-        // Convert raw digests to hexadecimal strings.
         static constexpr char hex[] =
             "0123456789abcdef";
 
@@ -517,13 +617,17 @@ namespace FP
             result.outputs.push_back(std::move(digest));
         }
 
-        const auto totalEnd =
-            std::chrono::steady_clock::now();
+        result.hostPostprocessingMilliseconds =
+            FP_ElapsedMilliseconds(
+                postprocessingStart,
+                FP_Clock::now()
+            );
 
         result.totalMilliseconds =
-            std::chrono::duration<double, std::milli>(
-                totalEnd - totalStart
-            ).count();
+            FP_ElapsedMilliseconds(
+                totalStart,
+                FP_Clock::now()
+            );
 
         return result;
     }
