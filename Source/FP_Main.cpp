@@ -1,3 +1,4 @@
+
 #include <iostream>
 #include <iomanip>
 #include <vector>
@@ -5,6 +6,7 @@
 #include <stdexcept>
 #include <cstdint>
 #include <limits>
+#include <fstream>
 
 #include "FP_Candidates.hpp"
 #include "FP_Sequential.hpp"
@@ -138,6 +140,129 @@ int main(int argc, char* argv[])
                 << "========================================\n";
 
             PrintProfileResult(result, check);
+            return 0;
+        }
+
+        // ========================================
+        // WEAK SCALING EXPERIMENT
+        // ========================================
+
+        const bool weakScaling =
+            argc > 1 && std::string(argv[1]) == "--weak-scaling";
+
+        if (weakScaling)
+        {
+            if (argc > 2)
+                throw std::invalid_argument(
+                    "Usage: executable --weak-scaling");
+
+            const std::vector<int> weakThreadConfigurations =
+            {
+                1, 2, 4, 8, 16
+            };
+
+            const std::vector<std::size_t> weakProblemSizes =
+            {
+                10000, 20000, 40000, 80000, 160000
+            };
+
+            const std::string weakCsvPath =
+                "results/FP_weak_scaling.csv";
+
+            std::ofstream weakCsv(weakCsvPath, std::ios::trunc);
+
+            if (!weakCsv)
+                throw std::runtime_error(
+                    "Could not create weak-scaling CSV file: " + weakCsvPath);
+
+            weakCsv
+                << "algorithm,implementation,candidate_count,candidate_length,"
+                << "threads,repetitions,median_runtime_ms,minimum_runtime_ms,"
+                << "maximum_runtime_ms,throughput_candidates_per_second,correct\n";
+
+            std::cout
+                << "\n========================================\n"
+                << " SHA-256 OPENMP WEAK SCALING EXPERIMENT\n"
+                << "========================================\n"
+                << "Candidate length: " << candidateLength << "\n"
+                << "Warm-up executions: 1 per configuration\n"
+                << "Measured repetitions: " << repetitions << "\n"
+                << "========================================\n";
+
+            for (std::size_t i = 0;
+                 i < weakThreadConfigurations.size();
+                 ++i)
+            {
+                const int threads = weakThreadConfigurations[i];
+                const std::size_t candidateCount = weakProblemSizes[i];
+
+                std::cout
+                    << "\n----------------------------------------\n"
+                    << "Threads: " << threads << "\n"
+                    << "Candidates: " << candidateCount << "\n"
+                    << "----------------------------------------\n";
+
+                const auto candidates = FP::FP_GenerateCandidates(
+                    candidateCount, candidateLength, 12345);
+
+                // Generate the sequential reference for correctness checks.
+                const auto reference =
+                    FP::FP_RunSequentialSHA256(candidates);
+
+                // Run one warm-up followed by seven measured executions.
+                const auto benchmark = FP::FP_RunRepeatedBenchmark(
+                    [&]()
+                    {
+                        const auto result =
+                            FP::FP_RunOpenMPSHA256(candidates, threads);
+
+                        const auto check = FP::FP_CompareResults(
+                            reference.outputs, result.outputs);
+
+                        if (!check.passed)
+                            throw std::runtime_error(
+                                "Weak-scaling SHA-256 verification failed.");
+
+                        return FP::FP_BenchmarkMeasurement{
+                            result.elapsedMilliseconds, 0.0};
+                    },
+                    repetitions);
+
+                const double throughput =
+                    candidateCount * 1000.0 / benchmark.medianMilliseconds;
+
+                std::cout
+                    << "Median runtime: "
+                    << benchmark.medianMilliseconds << " ms\n"
+                    << "Minimum runtime: "
+                    << benchmark.minimumMilliseconds << " ms\n"
+                    << "Maximum runtime: "
+                    << benchmark.maximumMilliseconds << " ms\n"
+                    << "Throughput: "
+                    << throughput << " candidates/second\n"
+                    << "Correctness: PASSED\n";
+
+                weakCsv
+                    << "SHA-256,OpenMP,"
+                    << candidateCount << ","
+                    << candidateLength << ","
+                    << threads << ","
+                    << repetitions << ","
+                    << benchmark.medianMilliseconds << ","
+                    << benchmark.minimumMilliseconds << ","
+                    << benchmark.maximumMilliseconds << ","
+                    << throughput << ","
+                    << "true\n";
+            }
+
+            weakCsv.close();
+
+            std::cout
+                << "\n========================================\n"
+                << " WEAK SCALING EXPERIMENT COMPLETED\n"
+                << "========================================\n"
+                << "Results saved to: " << weakCsvPath << "\n";
+
             return 0;
         }
 
