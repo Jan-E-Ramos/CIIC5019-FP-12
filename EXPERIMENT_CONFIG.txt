@@ -42,7 +42,7 @@ Dependencies:
 3. CANDIDATE GENERATION
 
 Candidate Length: 16 characters
-Character Set: Lowercase and uppercase English letters (a-z, A-Z)
+Character Set: Lowercase and uppercase English letters plus digits (a-z, A-Z, 0-9)
 Random Number Generator: std::mt19937_64
 
 SHA-256 Candidate Generation Seed: 12345

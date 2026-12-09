@@ -3,3 +3,5 @@
 
 # Nsight Compute profiling outputs
 /RESULTS/profiling/
+
+/build/
