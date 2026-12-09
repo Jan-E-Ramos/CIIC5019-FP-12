@@ -1,0 +1,5 @@
+# CMake build artifacts
+/build-openssl/
+
+# Nsight Compute profiling outputs
+/RESULTS/profiling/

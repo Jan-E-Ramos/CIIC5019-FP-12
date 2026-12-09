@@ -1,0 +1,6 @@
+algorithm,implementation,candidate_count,candidate_length,threads,repetitions,median_runtime_ms,minimum_runtime_ms,maximum_runtime_ms,throughput_candidates_per_second,correct
+SHA-256,OpenMP,10000,16,1,7,3.3417,3.293,3.65,2.99249e+06,true
+SHA-256,OpenMP,20000,16,2,7,4.9768,4.7566,5.8221,4.01865e+06,true
+SHA-256,OpenMP,40000,16,4,7,8.9451,7.7514,9.1453,4.47172e+06,true
+SHA-256,OpenMP,80000,16,8,7,13.1762,12.8832,13.5139,6.07155e+06,true
+SHA-256,OpenMP,160000,16,16,7,24.4231,23.3718,25.887,6.55117e+06,true
